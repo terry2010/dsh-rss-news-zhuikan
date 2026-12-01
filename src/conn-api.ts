@@ -118,7 +118,7 @@ export function mountCapturedConn(conn: ConnectionLike, captured: CapturedRoute[
         if (sfs === 'cross-site' || sfs === 'same-site') return jsonErr(403, 'forbidden')
         if (request.method === 'POST') {
           const ct = request.headers.get('content-type') || ''
-          if (!ct.includes('application/json')) return jsonErr(403, 'json content-type required')
+          if (!ct.includes('application/json')) return jsonErr(415, 'json content-type required')
         }
         try {
           const body = Buffer.from(await request.arrayBuffer())
