@@ -164,7 +164,7 @@ function renderPreview(r){
 /* ---------- 站点列表 ---------- */
 const ST={active:['ok','正常'],degraded:['warn','疑似改版'],rules_pending:['warn','待确认新规则'],auth_required:['warn','需登录'],disabled:['','已停用']}
 window.openAuth=async(url)=>{
-  const r=await call('/open-auth?url='+encodeURIComponent(url))
+  const r=await call('/open-auth?url='+encodeURIComponent(url),{})
   if(!r.ok){alert('打开失败（browserFetch 不可用）');return}
   // alert 阻塞到用户点确定——登录完回来点确定 = 「我已登录」→ 立即重跑分析
   alert('已在专用浏览器中打开授权页。\n\n登录完成后回到这里点「确定」，会自动重新分析页面。')
