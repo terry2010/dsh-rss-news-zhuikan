@@ -90,7 +90,7 @@ details summary{cursor:pointer;color:var(--dim);font-size:12px}
 const _q=new URLSearchParams(location.search)
 if(_q.get('theme'))document.documentElement.dataset.theme=_q.get('theme')
 window.addEventListener('message',e=>{if(e.data?.type==='rnd-theme'&&e.data.theme)document.documentElement.dataset.theme=e.data.theme})
-const API='/dsh-rss-news-zhuikan/api'
+const API='/api/rss-news-zhuikan'
 const $=(s)=>document.querySelector(s)
 const esc=(s)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 async function call(path,body){
@@ -172,7 +172,7 @@ window.openAuth=async(url)=>{
 }
 window.fetchNow=async(id,url)=>{
   // 走主插件 retry：清冷却+单源抓取（handler 会同时写本插件库和主库——全部新闻可见）
-  const r=await fetch('/dsh-rss-news-daily/api/sources/'+encodeURIComponent(url),{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action:'retry'})}).then(r=>r.json()).catch(e=>({ok:false,error:String(e)}))
+  const r=await fetch('/api/rss-news-daily/sources',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'retry',id:url})}).then(r=>r.json()).catch(e=>({ok:false,error:String(e)}))
   alert(r.ok?'已触发抓取，片刻后到「全部新闻」查看结果':'触发失败：'+(r.error||'源不存在'))}
 function siteCard(s){
   const[cls,txt]=ST[s.status]||['','?']

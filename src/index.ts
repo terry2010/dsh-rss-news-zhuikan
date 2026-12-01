@@ -22,6 +22,7 @@ import { ZkDb, resolveDataDir, resolveMainDataDir, type ItemRow } from './db.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mountUi, type WebServerLike } from './ui.js'
+import { fakeWsCapture, mountCapturedStatic, mountCapturedConn, type ConnectionLike } from './conn-api.js'
 import { hasService, markSeenMain, mountDepRoutes } from './dep-prompt.js'
 import { getDoc, markAuth, looksLikeChallenge, looksLikeLogin, type BrowserFetchLike } from './transport.js'
 import { extract, type ZkItem } from './extract.js'
@@ -46,7 +47,16 @@ const host = (u: string) => { try { return new URL(u).hostname } catch { return 
 export function apply(ctx: Context) {
   const log = ctx.logger('zhuikan')
   ctx.inject(['webServer'], (c) => {
-    mountDepRoutes((c as unknown as { webServer: Parameters<typeof mountDepRoutes>[0] }).webServer, ctx, log, resolveDataDir())
+    const { ws: fake, captured } = fakeWsCapture()
+    mountDepRoutes(fake as never, ctx, log, resolveDataDir())
+    c.effect(() => mountCapturedStatic((c as unknown as { webServer: WebServerLike }).webServer, captured))
+  })
+  ctx.inject(['connection'], (c) => {
+    const conn = (c as unknown as { connection?: ConnectionLike }).connection
+    if (!conn) return
+    const { ws: fake, captured } = fakeWsCapture()
+    mountDepRoutes(fake as never, ctx, log, resolveDataDir())
+    c.effect(() => mountCapturedConn(conn, captured))
   })
   if (!hasService(ctx, 'rndSources')) {
     log.warn('rss-news-zhuikan 依赖主插件 dsh-rss-news-daily（rndSources）：请先安装主插件；装上后本插件自动激活')
@@ -304,8 +314,7 @@ async function bootstrap(ctx: Context, log: Log) {
       return { ok: false, error: (e as Error).message, ms: Date.now() - t0 }
     }
   }
-  ctx.inject(['webServer'], (c) => {
-    const dispose = mountUi((c as unknown as { webServer: WebServerLike }).webServer, {
+  const mountUiCaptured = (fake: Parameters<typeof mountUi>[0]) => mountUi(fake, {
       db, log, startPreview, jobStatus, syncSources, kickSite, reanalyze, llmReady: () => llm !== undefined, llmTest,
       openAuth: async (domain, url) => {
         if (!bf?.openForAuth) return false
@@ -325,7 +334,17 @@ async function bootstrap(ctx: Context, log: Log) {
         }
       },
     })
-    c.effect(() => dispose)
+  ctx.inject(['webServer'], (c) => {
+    const { ws: fake, captured } = fakeWsCapture()
+    mountUiCaptured(fake as never)
+    c.effect(() => mountCapturedStatic((c as unknown as { webServer: WebServerLike }).webServer, captured))
+  })
+  ctx.inject(['connection'], (c) => {
+    const conn = (c as unknown as { connection?: ConnectionLike }).connection
+    if (!conn) return
+    const { ws: fake, captured } = fakeWsCapture()
+    mountUiCaptured(fake as never)
+    c.effect(() => mountCapturedConn(conn, captured))
   })
   ctx.effect(() => () => { db.close() })
   log.info(`zhuikan: method=${METHOD}, db=${resolveDataDir()}`)
