@@ -156,3 +156,14 @@ test('conn: handler 抛错兜底 500 而非悬挂', async () => {
   assert.equal(res.status, 500)
   assert.match(await res.text(), /db exploded/)
 })
+
+test('conn: 静态穿越——`..` 被剥离落 web 目录内（源码不外泄）', async () => {
+  const { captured } = mkEnv()
+  const passed = []
+  mountCapturedStatic({ register: (o) => { passed.push(o); return () => {} } }, captured)
+  const st = passed.find((r) => r.kind === 'prefix')
+  const mkRes = () => ({ statusCode: 0, body: '', setHeader() {}, end(b) { this.body = String(b ?? '') } })
+  const res = mkRes()
+  await st.handler({ method: 'GET', url: '/dsh-rss-news-zhuikan/web/../ui.js', headers: {}, on() {} }, res)
+  assert.equal(res.statusCode, 404, '穿越剥离后 web/ui.js 不存在 → 404；若未剥离会命中 lib/ui.js 泄露源码')
+})
