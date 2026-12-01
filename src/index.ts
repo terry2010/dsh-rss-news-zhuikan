@@ -16,7 +16,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { createFetcher, type MethodCtx, type RawItem, type SourceDef } from 'dsh-rss-news-daily'
+import type { MethodCtx, RawItem, SourceDef } from 'dsh-rss-news-daily'
 
 import { ZkDb, resolveDataDir, resolveMainDataDir, type ItemRow } from './db.js'
 import { readFileSync } from 'node:fs'
@@ -51,17 +51,25 @@ export function apply(ctx: Context) {
   if (!hasService(ctx, 'rndSources')) {
     log.warn('rss-news-zhuikan 依赖主插件 dsh-rss-news-daily（rndSources）：请先安装主插件；装上后本插件自动激活')
   }
-  ctx.inject(['rndSources'], (c) => bootstrap(c, log))
+  ctx.inject(['rndSources'], (c) => { void bootstrap(c, log) })
 }
 
-function bootstrap(ctx: Context, log: Log) {
+async function bootstrap(ctx: Context, log: Log) {
   markSeenMain()
   if (ctx.rndSources.apiVersion < 1) {
     log.warn('rndSources apiVersion < 1; zhuikan inert (upgrade dsh-rss-news-daily)')
     return
   }
+  // 运行时值必须动态加载：顶层静态 import 会让主插件升级窗口（包已删未装）里
+  // 本插件模块本身加载失败，宿主升级校验因此报错中止。type-only import 会被
+  // tsc 擦除不构成运行时依赖；到这里 rndSources 服务已在场，包文件必然存在。
+  const daily = await import('dsh-rss-news-daily').catch(() => undefined)
+  if (!daily) {
+    log.warn('dsh-rss-news-daily 包文件暂缺（升级中？）——zhuikan 保持惰性，主插件恢复后自动激活')
+    return
+  }
   const db = new ZkDb()
-  const fetcher = createFetcher({ timeoutMs: 15_000, retries: 1 })
+  const fetcher = daily.createFetcher({ timeoutMs: 15_000, retries: 1 })
 
   let bf: BrowserFetchLike | undefined
   const declareSiteDomains = () => {
