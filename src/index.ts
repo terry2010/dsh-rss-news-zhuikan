@@ -96,6 +96,9 @@ async function bootstrap(ctx: Context, log: Log) {
     bf = (c as unknown as { browserFetch: BrowserFetchLike }).browserFetch
     declareSiteDomains()
     log.info('browserFetch attached: node-first with browser fallback')
+    // 依赖被禁用/卸载时 cordis dispose 本回调上下文——置空引用：
+    // 否则拿着死服务继续回落（浏览器照旧拉起）且前端 hasBrowserFetch 永远报真
+    c.effect(() => () => { bf = undefined; log.info('browserFetch detached: pure node transport') }, 'zhuikan: bf detach')
   })
 
   let llm: LlmLike | undefined
@@ -253,7 +256,7 @@ async function bootstrap(ctx: Context, log: Log) {
         return { ok: false as const, error: `page classified as ${kind} — not a list page`, needsAuth: kind === 'login', pageKind: kind }
       }
     }
-    onStep?.(2, 'AI 生成提取规则…（耗时取决于模型速度）')
+    onStep?.(2, 'AI 生成提取规则…（约 30 秒到 3 分钟，取决于模型速度）')
     const r = await generateRule(llm, url, page.body, { log, route: routeHint() })
     if (!r.ok) return { ...r, transport: page.transport, bodyLen: page.body.length }
     onStep?.(3, '试抽验证 + 区域分组…')
