@@ -174,14 +174,24 @@ export function depStatus(deps: DepStatusDeps): Record<string, unknown> {
  */
 /** compose 宽限：主插件可能还没轮到注册，这段时间缺席报 pending 不报 missing */
 export const DEP_GRACE_MS = 15_000
+/** 持续缺席宽限：升级=移除+重装的包交换（窗口 10s~1min），连续缺席 <3min 按 pending
+    不告警——包交换回归即归零永不到期；真卸载/升级失败只是告警晚 3 分钟，不误报。 */
+export const DEP_ABSENCE_GRACE_MS = 180_000
 
-export function mountDepRoutes(ws: WebServerLike, ctx: unknown, log: Log, dataDir: string): () => void {
+export function mountDepRoutes(ws: WebServerLike, ctx: unknown, log: Log, dataDir: string, opts: { bootGraceMs?: number; absenceGraceMs?: number } = {}): () => void {
   const mountedAt = Date.now()
-  const status = () => depStatus({
-    dataDir,
-    mainPresent: () => hasService(ctx, 'rndSources'),
-    pending: Date.now() - mountedAt < DEP_GRACE_MS,
-  })
+  const bootGrace = opts.bootGraceMs ?? DEP_GRACE_MS
+  const absenceGrace = opts.absenceGraceMs ?? DEP_ABSENCE_GRACE_MS
+  let absentSince = 0 // 连续缺席起点（探测时刻）；在场归零——升级包交换的缺席永不超宽限
+  const status = () => {
+    const main = hasService(ctx, 'rndSources')
+    absentSince = main ? 0 : (absentSince || Date.now())
+    return depStatus({
+      dataDir,
+      mainPresent: () => main,
+      pending: Date.now() - mountedAt < bootGrace || (!main && Date.now() - absentSince < absenceGrace),
+    })
+  }
   const offGet = ws.register({
     kind: 'exact',
     path: `${DEP_BASE}/api/dep`,
