@@ -253,7 +253,7 @@ async function bootstrap(ctx: Context, log: Log) {
         return { ok: false as const, error: `page classified as ${kind} — not a list page`, needsAuth: kind === 'login', pageKind: kind }
       }
     }
-    onStep?.(2, 'AI 生成提取规则…（本地模型 1–3 分钟）')
+    onStep?.(2, 'AI 生成提取规则…（耗时取决于模型速度）')
     const r = await generateRule(llm, url, page.body, { log, route: routeHint() })
     if (!r.ok) return { ...r, transport: page.transport, bodyLen: page.body.length }
     onStep?.(3, '试抽验证 + 区域分组…')
@@ -315,7 +315,7 @@ async function bootstrap(ctx: Context, log: Log) {
     }
   }
   const mountUiCaptured = (fake: Parameters<typeof mountUi>[0]) => mountUi(fake, {
-      db, log, startPreview, jobStatus, syncSources, kickSite, reanalyze, llmReady: () => llm !== undefined, llmTest,
+      db, log, startPreview, jobStatus, syncSources, kickSite, reanalyze, llmReady: () => llm !== undefined, llmTest, hasBrowserFetch: () => bf !== undefined,
       openAuth: async (domain, url) => {
         if (!bf?.openForAuth) return false
         bf.declareDomains(name, [domain])

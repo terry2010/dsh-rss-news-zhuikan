@@ -52,6 +52,7 @@ details summary{cursor:pointer;color:var(--dim);font-size:12px}
 <h1>追看</h1>
 <div class="sub">粘贴列表页地址，AI 学习页面结构生成订阅规则；新条目进入新闻列表并按关键词推送。</div>
 <div id="llmwarn" class="notice" style="display:none">⚠ LLM 服务不可用——先在 dsh 配置模型供应商，否则无法生成规则。</div>
+<div id="bfwarn" class="notice" style="display:none">⚠ 未安装 browser-fetch 插件——部分需要 JS 渲染/反爬的网站会抓取失败。在插件市场搜索 <b>dsh-rss-news-browser-fetch</b> 安装后重启生效。</div>
 
 <div class="card">
 <h2>添加订阅</h2>
@@ -104,6 +105,9 @@ $('#btnPreview').onclick=async()=>{
   const url=$('#addUrl').value.trim()
   if(!url)return
   $('#previewErr').textContent=''
+  const norm=(u)=>String(u||'').trim().replace(/\/+$/,'').toLowerCase()
+  const dup=SITES.find(x=>norm(x.url)===norm(url))
+  if(dup){$('#previewErr').textContent=`该网址已在订阅中（${dup.label||dup.url}）——如需调整请在下方站点卡片操作`;return}
   $('#previewBox').innerHTML=''
   $('#btnPreview').disabled=true
   const setProg=(t)=>{$('#previewErr').innerHTML=t}
@@ -155,9 +159,19 @@ function renderPreview(r){
   $('#btnConfirm').onclick=async()=>{
     const picked=[...box.querySelectorAll('.rgchk')].filter(c=>c.checked).map(c=>+c.dataset.i)
     const body={url:PENDING_PREVIEW.url,label:PENDING_PREVIEW.label,rule:PENDING_PREVIEW.rule,regions:picked,proxy:PENDING_PREVIEW.proxy}
-    const r2=await call('/site/add',body)
-    if(r2.ok){$('#previewBox').innerHTML='<div class="chip ok">已启用，正在做首轮抓取…</div>';PENDING_PREVIEW=null;load()}
-    else $('#previewErr').textContent=r2.error||'启用失败'
+    const btnC=$('#btnConfirm');btnC.disabled=true;btnC.textContent='启用中…'
+    let r2
+    try{ r2=await call('/site/add',body) }catch(e){ r2={ok:false,error:String(e)} }
+    if(r2&&r2.ok){$('#previewBox').innerHTML='<div class="chip ok">已启用，正在做首轮抓取…</div>';PENDING_PREVIEW=null;load()}
+    else{
+      btnC.disabled=false;btnC.textContent='启用订阅 →'
+      // 错误就地在按钮旁红字露出（previewErr 在预览区顶部长度外不可见）+ 顶部同步一份
+      const msg=(r2&&r2.error)||'启用失败'
+      $('#previewErr').textContent=msg
+      let ne=box.querySelector('.confirm-err')
+      if(!ne){ne=document.createElement('div');ne.className='err confirm-err';btnC.parentElement.append(ne)}
+      ne.textContent='✗ '+msg
+    }
   }
 }
 
@@ -170,10 +184,16 @@ window.openAuth=async(url)=>{
   alert('已在专用浏览器中打开授权页。\n\n登录完成后回到这里点「确定」，会自动重新分析页面。')
   if($('#addUrl').value.trim())$('#btnPreview').click()
 }
-window.fetchNow=async(id,url)=>{
+window.fetchNow=async(id,url,ev)=>{
   // 走主插件 retry：清冷却+单源抓取（handler 会同时写本插件库和主库——全部新闻可见）
+  const btn=ev&&ev.target?ev.target.closest('button'):null
+  if(btn){btn.disabled=true;btn.textContent='⏳ 触发中'}
   const r=await fetch('/api/rss-news-daily/sources',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'retry',id:url})}).then(r=>r.json()).catch(e=>({ok:false,error:String(e)}))
-  alert(r.ok?'已触发抓取，片刻后到「全部新闻」查看结果':'触发失败：'+(r.error||'源不存在'))}
+  if(btn){btn.disabled=false;btn.textContent='抓取'}
+  if(r.ok){
+    const bfMissing=SITES._bfMissing===true
+    alert('已触发抓取，抓取/翻译/评分完成后到「全部新闻」查看结果'+(bfMissing?'\n\n注意：未安装 browser-fetch，JS 渲染/反爬站点可能抓不到内容':''))
+  }else alert('触发失败：'+(r.error||'源不存在'))}
 function siteCard(s){
   const[cls,txt]=ST[s.status]||['','?']
   const regions=s.rules.type==='css'&&s.rules.regions?s.rules.regions.map(r=>`<span class="chip">${esc(r.label)}</span>`).join(''):`<span class="chip">${esc(s.rules.type)}</span>`
@@ -193,12 +213,12 @@ function siteCard(s){
     ${pend}
     <div class="row" style="margin-top:6px">
       <button class="sm" onclick="op(${s.id},'${s.enabled?'disable':'enable'}')">${s.enabled?'停用':'启用'}</button>
-      <button class="sm primary" onclick="fetchNow(${s.id},'${esc(s.url)}')">抓取</button>
+      <button class="sm primary" onclick="fetchNow(${s.id},'${esc(s.url)}',event)">抓取</button>
       <button class="sm" onclick="reanalyze(${s.id})">重新分析</button>
       <button class="sm" onclick="renameSite(${s.id},'${esc(s.label)}')">改名</button>
       <label class="sm mut">间隔 <input type="number" id="iv${s.id}" value="${Math.round(s.intervalS/60)}" min="5"> 分钟
       <button class="sm" onclick="setIv(${s.id})">存</button></label>
-      <label class="sm mut"><input type="checkbox" ${s.proxy?'checked':''} onchange="call('/site/op',{id:${s.id},op:'proxy',proxy:this.checked?'1':''}).then(loadSites)"> 代理</label>
+      <label class="sm mut"><input type="checkbox" ${s.proxy?'checked':''} onchange="call('/site/op',{id:${s.id},op:'proxy',proxy:this.checked?'1':''}).then(()=>load())"> 代理</label>
       <span class="grow"></span>
       <button class="sm" onclick="viewItems(${s.id})">条目</button>
       <button class="sm danger" onclick="delSite(${s.id})">删除</button>
@@ -209,14 +229,35 @@ function siteCard(s){
 async function load(){
   const r=await call('/sites')
   $('#llmwarn').style.display=r.llmReady?'none':'block'
-  SITES=r.sites||[]
+  $('#bfwarn').style.display=r.browserFetch===false?'block':'none'
+  SITES=r.sites||[];SITES._bfMissing=r.browserFetch===false
   $('#sites').innerHTML=SITES.length?SITES.map(siteCard).join(''):'<div class="mut sm">还没有订阅站点——在上面粘贴一个列表页地址开始。</div>'
   $('#termSite').innerHTML='<option value="0">全局</option>'+SITES.map(s=>`<option value="${s.id}">${esc(s.label||s.url)}</option>`).join('')
   loadTerms();loadHits()
 }
-window.op=async(id,op,extra)=>{await call('/site/op',{id,op,...extra});load()}
+window.op=async(id,op,extra)=>{
+  let r
+  try{ r=await call('/site/op',{id,op,...extra}) }catch(e){ alert('操作失败：'+String(e));return }
+  if(r&&r.ok===false){alert('操作失败：'+(r.error||''));return}
+  load()
+}
 window.delSite=async(id)=>{if(confirm('删除该订阅及其全部条目？'))op(id,'remove')}
-window.renameSite=async(id,cur)=>{const v=prompt('新名称',cur);if(v)op(id,'relabel',{label:v})}
+window.renameSite=async(id,cur)=>{
+  const box=document.querySelector('#items'+CSS.escape(String(id)))
+  if(!box)return
+  if(box.dataset.renaming){box.innerHTML='';delete box.dataset.renaming;return}
+  box.dataset.renaming='1'
+  box.innerHTML=`<div class="row" style="margin-top:6px"><input id="rn${id}" type="text" value="${esc(cur||'')}" placeholder="新名称" style="width:220px">
+    <button class="sm primary" onclick="saveRename(${id})">存</button>
+    <button class="sm" onclick="renameSite(${id})">取消</button></div>`
+  const inp=box.querySelector('#rn'+id);inp.focus();inp.select()
+  inp.onkeydown=(e)=>{if(e.key==='Enter')saveRename(id);if(e.key==='Escape')renameSite(id)}
+}
+window.saveRename=async(id)=>{
+  const v=(document.querySelector('#rn'+CSS.escape(String(id)))||{}).value
+  if(v&&v.trim())await op(id,'relabel',{label:v.trim()})
+  else load()
+}
 window.setIv=async(id)=>{op(id,'interval',{intervalS:+$('#iv'+CSS.escape(String(id))).value*60})}
 window.reanalyze=async(id)=>{
   const r=await call('/site/op',{id,op:'reanalyze'})

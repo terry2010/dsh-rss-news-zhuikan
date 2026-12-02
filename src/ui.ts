@@ -87,6 +87,8 @@ export interface UiDeps {
   /** 重新分析（规则腐化/手动）→ pending_rules */
   reanalyze: (siteId: number) => Promise<{ ok: boolean; error?: string; groups?: unknown }>
   llmReady: () => boolean
+  /** browserFetch 在场探测——缺它时 JS 渲染站抓不到，前端给引导提示 */
+  hasBrowserFetch?: () => boolean
   /** LLM 通路探针（小 prompt，秒级回） */
   llmTest?: () => Promise<{ ok: boolean; route?: string; text?: string; ms?: number; error?: string }>
   /** 抓取探针：只拉页不调 LLM，返回 transport/status/body 头 */
@@ -112,7 +114,7 @@ export function mountUi(ws: WebServerLike, deps: UiDeps): () => void {
     ws.register({
       kind: 'exact', path: `${BASE}/api/sites`,
       handler: guard((req, res) => json(res, 200, {
-        ok: true, llmReady: deps.llmReady(),
+        ok: true, llmReady: deps.llmReady(), browserFetch: deps.hasBrowserFetch?.() !== false,
         sites: db.sites().map((s) => siteOut(db, s)),
       })),
     }),
