@@ -61,7 +61,7 @@ export function apply(ctx: Context) {
   if (!hasService(ctx, 'rndSources')) {
     log.warn('rss-news-zhuikan 依赖主插件 dsh-rss-news-daily（rndSources）：请先安装主插件；装上后本插件自动激活')
   }
-  ctx.inject(['rndSources'], (c) => { void bootstrap(c, log) })
+  ctx.inject(['rndSources'], (c) => { void bootstrap(c, log).catch((e) => log.warn(`bootstrap failed (plugin inert, host unaffected): ${(e as Error).message}`)) })
 }
 
 async function bootstrap(ctx: Context, log: Log) {
