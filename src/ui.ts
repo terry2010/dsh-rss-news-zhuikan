@@ -37,8 +37,16 @@ const MIME: Record<string, string> = {
 function sameSite(req: Req): boolean {
   return String(req.headers?.['sec-fetch-site'] || '').toLowerCase() !== 'cross-site'
 }
+// webDir 惰性缓存+兜底：宿主热重载可能产出 import.meta.url 残缺的僵尸模块实例——降级 500 而非穿透崩宿主
+let cachedWebDir: string | null | undefined
+function webDirOf(): string | null {
+  if (cachedWebDir !== undefined) return cachedWebDir
+  try { cachedWebDir = join(fileURLToPath(new URL('.', import.meta.url)), 'web') } catch { cachedWebDir = null }
+  return cachedWebDir
+}
 async function serveStatic(res: Res, rel: string): Promise<void> {
-  const webDir = join(fileURLToPath(new URL('.', import.meta.url)), 'web')
+  const webDir = webDirOf()
+  if (!webDir) { res.statusCode = 500; res.end('static unavailable: hot-reload instance, restart required'); return }
   const safe = rel.split('?')[0].replace(/^\/+|\.{2,}/g, '') || 'index.html'
   const file = join(webDir, safe)
   try {
@@ -101,7 +109,8 @@ export function mountUi(ws: WebServerLike, deps: UiDeps): () => void {
   const { db, log } = deps
   const guard = (fn: (req: Req, res: Res) => void | Promise<void>) => (req: Req, res: Res): Promise<void> => {
     if (!sameSite(req)) { res.statusCode = 403; res.end('forbidden'); return Promise.resolve() }
-    return Promise.resolve(fn(req, res)).catch((e) => {
+    // .then 包装：fn 同步抛错发生在 Promise.resolve 求值之前会穿透——统一转 rejection 进 catch
+    return Promise.resolve().then(() => fn(req, res)).catch((e) => {
       log.warn(`api error: ${(e as Error).message}`)
       try { json(res, 500, { ok: false, error: (e as Error).message }) } catch { /* res ended */ }
     })
